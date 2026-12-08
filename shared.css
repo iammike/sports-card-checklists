@@ -16,6 +16,10 @@ html {
    Override these in page-specific styles
    ============================================ */
 :root {
+    /* The page picks its own colours; without this, a browser that matches the
+       system dark mode darkens elements one by one and leaves a patchwork. Kept
+       light on dark checklist themes as well - see the meta in the HTML. */
+    color-scheme: only light; /* "only" is what opts out of auto-darkening */
     /* Colors - defaults (Jayden Daniels theme) */
     --color-primary: #667eea;
     --color-primary-dark: #764ba2;
