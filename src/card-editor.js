@@ -612,6 +612,7 @@ class CardEditorModal {
                         <button type="button" class="card-editor-toggle-btn" id="editor-suggest-stack">${SUGGEST_STACK_LABEL}</button>
                     </div>
                     <textarea class="card-editor-input" id="editor-stack-images" rows="3" placeholder="One image URL per line"></textarea>
+                    <div class="card-editor-field-note">Only images used by cards in the linked checklist are shown. Others are replaced with your most valuable owned cards, up to three.</div>
                 </div>
             </div>`;
     }

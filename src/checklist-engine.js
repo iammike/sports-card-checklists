@@ -17,6 +17,10 @@ const ENGINE_BUILTIN_CLEARABLE = new Set([
     'collectionLink', 'stackImages',
 ]);
 
+// How many images a collection link card's stack lays out
+// (.card-stack img:nth-child, in shared.css).
+const STACK_SIZE = 3;
+
 // How much breathing room to leave under an open filter panel, and the height
 // below which capping it does more harm than good - at that point the panel is
 // scrolling in a sliver, and letting it run past the fold reads better.
@@ -380,6 +384,65 @@ class ChecklistEngine {
         linkedIds.forEach(id => {
             if (allStats[id]) this._linkedStats[id] = allStats[id];
         });
+
+        await this._loadLinkedImages([...new Set(linkedIds)]);
+    }
+
+    // What each linked checklist's cards show right now, for _stackSources. A
+    // stack is saved as a list of image URLs, and those go stale: re-editing a
+    // card's image saves it under a new key, and an old key can end up holding
+    // another card entirely - the Jayden Daniels tile once showed a Kayshon
+    // Boutte card and a 404. Knowing the current images lets the render drop
+    // those and fill the gap. The reads come out of the gist githubSync already
+    // holds for the stats above, so this costs a parse, not a request.
+    //
+    // A checklist that cannot be read gets no entry, and its stacks render as
+    // saved - exactly what they did before any of this existed.
+    async _loadLinkedImages(ids) {
+        this._linkedImages = {};
+        await Promise.all(ids.map(async (id) => {
+            try {
+                const linked = await this._readLinkedChecklist(id);
+                if (!linked) return;
+                const ranked = this._pickStackImages(linked.cardData, Infinity, linked)
+                    .map(src => sanitizeLinkUrl(src))
+                    .filter(Boolean);
+                this._linkedImages[id] = { valid: new Set(ranked), ranked };
+            } catch (e) {
+                console.warn(`Could not read linked checklist "${id}" for its card stack:`, e);
+            }
+        }));
+    }
+
+    // Everything a stack pick needs from a linked checklist: its cards, its
+    // config (for how its card ids are built) and its owned ids. Each is the
+    // owner's private copy when logged in, else - or when that comes back
+    // empty - the public one. Null when the cards cannot be read; config and
+    // owned are best-effort, and without them the pick just ranks by price.
+    // Callers guard githubSync being undefined.
+    async _readLinkedChecklist(linkedId) {
+        const loggedIn = !!githubSync.isLoggedIn();
+        const read = async (priv, pub) => (loggedIn ? await priv(linkedId) : null) || await pub(linkedId);
+        const [cardData, config, owned] = await Promise.all([
+            read(id => githubSync.loadCardData(id), id => githubSync.loadPublicCardData(id)),
+            read(id => githubSync.loadChecklistConfig(id), id => githubSync.loadPublicChecklistConfig(id))
+                .catch(() => null),
+            read(id => githubSync.loadOwnedCards(id), id => githubSync.loadPublicOwnedCards(id))
+                .catch(() => null),
+        ]);
+        if (!cardData) return null;
+        return { cardData, config, owned };
+    }
+
+    // A card's id as the checklist described by `config` computes it. Mirrors
+    // getCardId, which can only answer for this page's own checklist; the
+    // stack needs another checklist's ids to look them up in its owned list.
+    static _cardIdUnder(card, config) {
+        if (isSafeCardId(card.id)) return card.id;
+        if (config?.cardDisplay?.includePlayerInCardId) {
+            return btoa(((card.player || '') + (card.set || '') + (card.num || '') + (card.variant || '')).replace(/[^\x00-\xFF]/g, '_')).replace(/[^a-zA-Z0-9]/g, '');
+        }
+        return ChecklistManager.prototype.getCardId.call(null, card);
     }
 
     // What a collection link card's target can offer it, filled in from the linked
@@ -399,9 +462,8 @@ class ChecklistEngine {
         const linkedId = collectionLinkTargetId(link);
         if (!linkedId) return null;
 
-        const loggedIn = !!githubSync.isLoggedIn();
-        const cardData = (loggedIn ? await githubSync.loadCardData(linkedId) : null)
-            || await githubSync.loadPublicCardData(linkedId);
+        const linked = await this._readLinkedChecklist(linkedId);
+        const cardData = linked?.cardData;
         // No cards file means the read failed or the checklist is gone - not that
         // it holds no images. The two are worth telling apart because the editor
         // shows a different message for each, and they are reliably distinct: both
@@ -410,31 +472,68 @@ class ChecklistEngine {
         // since createChecklist writes {cards: []} or {categories: {}} up front.
         if (!cardData) return null;
 
-        return { stackImages: this._pickStackImages(cardData) };
+        return { stackImages: this._pickStackImages(cardData, STACK_SIZE, linked) };
     }
 
-    // A starting point for the card stack: the first few of the linked checklist's
-    // cards that have an image. Three, because that is how many the stack lays out
-    // (.card-stack img:nth-child, in shared.css) - a fourth would sit unstyled on
-    // top of the third.
+    // A starting point for the card stack: the linked checklist's own collection
+    // at its best - owned cards before unowned, most valuable first within each.
+    // Owned first, because by price alone the tile showed $7,000 chase cards
+    // nobody owns; by price within that, because the first few in list order are
+    // often base cards. Unpriced cards come last and ties keep list order.
+    // Without an owned list (`owned` null or absent) it ranks by price alone, and
+    // without `config` the ids are built as a checklist without
+    // includePlayerInCardId builds them. Three by default, because that is how
+    // many the stack lays out. Duplicate images count once.
     //
-    // The linked checklist's config isn't read, so its data shape is worked out
-    // from the file: a flat checklist stores `cards`, a categorized one stores
-    // `categories`. Its own link cards are skipped - a stack of collection tiles is
-    // not what this is for - as are noCard entries, which have nothing to show.
-    _pickStackImages(cardData, limit = 3) {
+    // The data shape is worked out from the file rather than the config, which
+    // may not have been readable: a flat checklist stores `cards`, a categorized
+    // one stores `categories`. Its own link cards are skipped - a stack of
+    // collection tiles is not what this is for - as are noCard entries, which
+    // have nothing to show.
+    _pickStackImages(cardData, limit = STACK_SIZE, { config = null, owned = null } = {}) {
         if (!cardData) return [];
         const lists = Array.isArray(cardData.cards)
             ? [cardData.cards]
             : Object.values(cardData.categories || {});
 
-        return lists
+        // Unpriced reads as 0, so those cards come last
+        const price = (card) => CardRenderer.normalizePrice(card.price);
+        const ownedIds = new Set(Array.isArray(owned) ? owned : []);
+        // Ownership and price worked out once per card, not per comparison: the
+        // id is a btoa, and a ~450-card checklist sorts before first render.
+        const entries = lists
             .filter(Array.isArray)
             .flat()
             .filter(card => card && !card.noCard && !card.collectionLink
                 && typeof card.img === 'string' && card.img.trim() !== '')
-            .slice(0, limit)
-            .map(card => card.img.trim());
+            .map(card => ({
+                img: card.img.trim(),
+                owned: ownedIds.size > 0 && ownedIds.has(ChecklistEngine._cardIdUnder(card, config)) ? 1 : 0,
+                price: price(card),
+            }));
+        // Array.prototype.sort is stable, so equal ranks keep list order
+        entries.sort((a, b) => (b.owned - a.owned) || (b.price - a.price));
+        return [...new Set(entries.map(e => e.img))].slice(0, limit);
+    }
+
+    // The images a collection link card's stack shows. The saved ones, filtered
+    // for scheme like every URL in the render path, and - when the linked
+    // checklist could be read - only those its cards still use, topped back up to
+    // a full stack from its current best. A card with no saved stack keeps its
+    // single image; this repairs stacks, it does not invent them.
+    _stackSources(card) {
+        const saved = (Array.isArray(card.stackImages) ? card.stackImages : [])
+            .map(src => sanitizeLinkUrl(src))
+            .filter(Boolean);
+        const linked = (this._linkedImages || {})[collectionLinkTargetId(card.collectionLink)];
+        if (!linked || saved.length === 0) return saved;
+
+        const kept = [...new Set(saved.filter(src => linked.valid.has(src)))];
+        for (const src of linked.ranked) {
+            if (kept.length >= STACK_SIZE) break;
+            if (!kept.includes(src)) kept.push(src);
+        }
+        return kept;
     }
 
     // Refresh saved stats if they're stale vs. computed (e.g. linked checklist progress changed).
@@ -1413,9 +1512,7 @@ class ChecklistEngine {
         // single-image path, exactly as a card with no stack at all does.
         // Array-checked because a hand-edited gist could hold a bare string,
         // which has a length but no map.
-        const stackSrcs = (Array.isArray(card.stackImages) ? card.stackImages : [])
-            .map(src => sanitizeLinkUrl(src))
-            .filter(Boolean);
+        const stackSrcs = this._stackSources(card);
 
         let imageHtml;
         if (stackSrcs.length > 0) {
