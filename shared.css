@@ -525,6 +525,39 @@ h1 {
     .nav-dropdown {
         right: -8px;
     }
+
+    /* Phones. Once the links have collapsed into the hamburger there is room
+       for the wordmark again, and without it the bar was a 24px glyph and a
+       20px hamburger - small to read and smaller to hit. Only in compact mode:
+       nav.js measures overflow with nav-compact removed, so the text stays
+       hidden for that measurement and cannot tip a row of links into compact.
+       Tap targets are 44px, Apple's minimum. */
+    .nav-bar.nav-compact .nav-inner {
+        padding-top: 6px;
+        padding-bottom: 6px;
+    }
+    .nav-bar.nav-compact .nav-hamburger {
+        order: -1;
+        min-width: 44px;
+        min-height: 44px;
+        align-items: center;
+        margin-left: -12px;
+    }
+    .nav-bar.nav-compact .nav-hamburger span { width: 22px; }
+    .nav-bar.nav-compact .nav-brand {
+        order: 0;
+        min-height: 44px;
+    }
+    .nav-bar.nav-compact .nav-brand svg {
+        width: 28px;
+        height: 28px;
+    }
+    .nav-bar.nav-compact .nav-brand-text {
+        display: inline;
+        font-size: 1.35em;
+        color: #888;
+    }
+    .nav-bar.nav-compact .nav-auth { order: 3; }
 }
 
 .sync-status {
@@ -1728,7 +1761,9 @@ select, input[type="text"] {
         padding: 12px;
     }
 
-    h1 { font-size: 1.8em; }
+    /* 2.2em (about 35px). 1.8em put a checklist's title below its own stat
+       numbers and well under the home page's, which keeps its 2.8em. */
+    h1 { font-size: 2.2em; }
 
     .card { padding: 8px; }
 
