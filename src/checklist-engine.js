@@ -1581,6 +1581,11 @@ class ChecklistEngine {
             imageHtml = CardRenderer.renderCardImage(card.img, card.player, link);
         }
 
+        // The name line and the subtitle lines under it are the same helpers a
+        // regular card uses, so a tile carries whatever this checklist shows for a
+        // player - position, years, accomplishments, a Ring of Fame pill - rather
+        // than the bare name. The editor already saves those fields on a link card.
+        //
         // The whole card navigates, but via one delegated click listener
         // (_initCollectionLinkNav) reading data-collection-link. There is no inline
         // handler, so a quote in the link has no JS string to break out of.
@@ -1592,7 +1597,8 @@ class ChecklistEngine {
                 ${badgeHtml}
                 ${imageHtml}
             </div>
-            <div class="player-name">${sanitizeText(card.player)}</div>
+            ${this._playerNameHtml(card)}
+            ${this._subtitleLinesHtml(card)}
             <a href="${safeLink}" class="collection-cta">View Full Collection</a>
         </div>`;
     }
