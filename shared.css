@@ -2099,6 +2099,13 @@ select, input[type="text"] {
 }
 
 /* A label with an action opposite it - the Stack Images suggest button */
+.card-editor-field-note {
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--color-text-muted, #666);
+}
+
 .card-editor-label-row {
     display: flex;
     align-items: center;

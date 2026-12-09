@@ -1425,6 +1425,21 @@ class GitHubSync {
         return this._readPublicGistFile(`${checklistId}-cards.json`);
     }
 
+    // Another checklist's owned card ids, for a page that only shows it - the
+    // collection tile's card stack. Read through the same cached gist as the
+    // per-checklist files rather than loadChecklist/loadPublicChecklist, which
+    // go through loadData and, for a visitor, refetch the whole gist each call.
+    // Null when the collection file or that checklist's entry is missing.
+    async loadOwnedCards(checklistId) {
+        const owned = (await this._readGistFile(CONFIG.GIST_FILENAME))?.checklists?.[checklistId];
+        return Array.isArray(owned) ? owned : null;
+    }
+
+    async loadPublicOwnedCards(checklistId) {
+        const owned = (await this._readPublicGistFile(CONFIG.GIST_FILENAME))?.checklists?.[checklistId];
+        return Array.isArray(owned) ? owned : null;
+    }
+
 }
 
 // Exported because the other bundle and index.html check it too - a login gate

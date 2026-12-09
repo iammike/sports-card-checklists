@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const CardEditorModal = globalThis.CardEditorModal;
 const ChecklistEngine = globalThis.ChecklistEngine;
+const ChecklistManager = globalThis.ChecklistManager;
 
 // A collection link card's tile shows a stack of images that belong to the
 // checklist it points at rather than to the card itself. They were typed by hand.
@@ -246,12 +247,13 @@ describe('what the linked checklist reports about itself', () => {
   let sync;
 
   // Cards of the linked checklist, as its own editor really produced them
-  function linkedCard({ set, img = '', noCard = false, link = null }) {
+  function linkedCard({ set, img = '', noCard = false, link = null, price = '' }) {
     const editor = makeEditor();
     editor.openNew();
     typeInto(editor, '#editor-player', set);
     typeInto(editor, '#editor-set', set);
     typeInto(editor, '#editor-img', img);
+    typeInto(editor, '#editor-price', price);
     if (noCard) {
       const box = field(editor, '#editor-no-card');
       box.checked = true;
@@ -269,6 +271,12 @@ describe('what the linked checklist reports about itself', () => {
       loadPublicStats: vi.fn(async () => ({ 'jayden-daniels': { owned: 9, total: 40 } })),
       loadCardData: vi.fn(async () => ({ cards: [] })),
       loadPublicCardData: vi.fn(async () => ({ cards: [] })),
+      // The rest of what _readLinkedChecklist reads: answering null is "not
+      // there", so the pick ranks by price unless a test says otherwise
+      loadChecklistConfig: vi.fn(async () => null),
+      loadPublicChecklistConfig: vi.fn(async () => null),
+      loadOwnedCards: vi.fn(async () => null),
+      loadPublicOwnedCards: vi.fn(async () => null),
     };
     window.githubSync = sync;
   });
@@ -307,7 +315,7 @@ describe('what the linked checklist reports about itself', () => {
     expect(await engine._loadLinkSuggestions(LINK)).toBeNull();
   });
 
-  it('offers the first three cards that have an image', async () => {
+  it('offers the first three cards that have an image when none are priced', async () => {
     const cards = [
       linkedCard({ set: 'One', img: IMG_A }),
       linkedCard({ set: 'Two', img: IMG_B }),
@@ -405,6 +413,286 @@ describe('what the linked checklist reports about itself', () => {
 
     expect(sync.loadCardData).not.toHaveBeenCalled();
     expect(suggestion).toEqual({ stackImages: [IMG_C] });
+  });
+  it('offers the most valuable cards first, keeping list order on ties', async () => {
+    const cards = [
+      linkedCard({ set: 'Base', img: IMG_A }),
+      linkedCard({ set: 'Silver', img: IMG_B, price: '5' }),
+      linkedCard({ set: 'Auto', img: IMG_C, price: '105' }),
+      linkedCard({ set: 'Refractor', img: IMG_D, price: '5' }),
+    ];
+    sync.loadCardData = vi.fn(async () => ({ cards }));
+    // Price really survives the editor - otherwise this would test list order
+    expect(cards.map(c => c.price)).toEqual([undefined, 5, 105, 5]);
+
+    const suggestion = await engine._loadLinkSuggestions(LINK);
+
+    expect(suggestion.stackImages).toEqual([IMG_C, IMG_B, IMG_D]);
+  });
+
+  it('counts an image shared by two cards once', async () => {
+    sync.loadCardData = vi.fn(async () => ({ cards: [
+      linkedCard({ set: 'One', img: IMG_A, price: '9' }),
+      linkedCard({ set: 'Two', img: IMG_A, price: '8' }),
+      linkedCard({ set: 'Three', img: IMG_B }),
+    ] }));
+
+    expect((await engine._loadLinkSuggestions(LINK)).stackImages).toEqual([IMG_A, IMG_B]);
+  });
+  // Owned ids exactly as the linked checklist's own page stores them: its
+  // engine's getCardId under its config, which is what toggleOwned records.
+  function ownedIdsOf(cards, config) {
+    const page = Object.create(ChecklistEngine.prototype);
+    page.config = config;
+    page.checklistManager = new ChecklistManager({ checklistId: 'jayden-daniels' });
+    return cards.map(card => page.getCardId(card));
+  }
+
+  it('offers owned cards before more valuable unowned ones', async () => {
+    const cards = [
+      linkedCard({ set: 'Flawless Patch', img: IMG_A, price: '7000' }),
+      linkedCard({ set: 'Select Silver', img: IMG_B, price: '5' }),
+      linkedCard({ set: 'Kaboom', img: IMG_C, price: '6000' }),
+      linkedCard({ set: 'Prizm Silver', img: IMG_D, price: '105' }),
+    ];
+    const config = { dataShape: 'flat', cardDisplay: {} };
+    sync.loadCardData = vi.fn(async () => ({ cards }));
+    sync.loadChecklistConfig = vi.fn(async () => config);
+    sync.loadOwnedCards = vi.fn(async () => ownedIdsOf([cards[1], cards[3]], config));
+
+    const suggestion = await engine._loadLinkSuggestions(LINK);
+
+    expect(sync.loadOwnedCards).toHaveBeenCalledWith('jayden-daniels');
+    // Owned by price, then the best unowned to fill the third slot
+    expect(suggestion.stackImages).toEqual([IMG_D, IMG_B, IMG_A]);
+  });
+
+  it('matches owned ids for a checklist that puts the player in its card ids', async () => {
+    const cards = [
+      linkedCard({ set: 'Chase', img: IMG_A, price: '900' }),
+      linkedCard({ set: 'Owned', img: IMG_B, price: '3' }),
+    ];
+    const config = { dataShape: 'flat', cardDisplay: { includePlayerInCardId: true } };
+    const ids = ownedIdsOf([cards[1]], config);
+    // The two schemes really differ, so this is not passing by accident
+    expect(ids[0]).not.toBe(ownedIdsOf([cards[1]], { cardDisplay: {} })[0]);
+    sync.loadCardData = vi.fn(async () => ({ cards }));
+    sync.loadChecklistConfig = vi.fn(async () => config);
+    sync.loadOwnedCards = vi.fn(async () => ids);
+
+    expect((await engine._loadLinkSuggestions(LINK)).stackImages).toEqual([IMG_B, IMG_A]);
+  });
+
+  it('reads the public owned list and config when nobody is logged in', async () => {
+    sync.isLoggedIn = () => false;
+    const cards = [
+      linkedCard({ set: 'Chase', img: IMG_A, price: '900' }),
+      linkedCard({ set: 'Owned', img: IMG_B, price: '3' }),
+    ];
+    const config = { dataShape: 'flat', cardDisplay: {} };
+    sync.loadPublicCardData = vi.fn(async () => ({ cards }));
+    sync.loadPublicChecklistConfig = vi.fn(async () => config);
+    sync.loadPublicOwnedCards = vi.fn(async () => ownedIdsOf([cards[1]], config));
+
+    expect((await engine._loadLinkSuggestions(LINK)).stackImages).toEqual([IMG_B, IMG_A]);
+    expect(sync.loadOwnedCards).not.toHaveBeenCalled();
+  });
+
+  it('ranks by price alone when the owned list cannot be read', async () => {
+    sync.loadCardData = vi.fn(async () => ({ cards: [
+      linkedCard({ set: 'Cheap', img: IMG_A, price: '2' }),
+      linkedCard({ set: 'Chase', img: IMG_B, price: '900' }),
+    ] }));
+    sync.loadOwnedCards = vi.fn(async () => { throw new Error('rate limited'); });
+    sync.loadPublicOwnedCards = vi.fn(async () => { throw new Error('rate limited'); });
+
+    expect((await engine._loadLinkSuggestions(LINK)).stackImages).toEqual([IMG_B, IMG_A]);
+  });
+});
+
+// The saved stack is a list of image URLs, and those go stale: the Jayden
+// Daniels tile on Washington QBs showed an image no card used any more, a
+// Kayshon Boutte card stored under an old key, and a 404 from a card whose
+// image had been re-edited under a new name. The render now checks the saved
+// stack against what the linked checklist's cards actually use.
+describe('a collection link stack repairs itself from the linked checklist', () => {
+  let engine;
+  let sync;
+  const STALE = `${R2}/jayden-daniels/resurgence_196.webp`;
+  const WRONG_PLAYER = `${R2}/jayden-daniels/card_99_reused.webp`;
+
+  function linkedCard({ set, img, price = '' }) {
+    const editor = makeEditor();
+    editor.openNew();
+    typeInto(editor, '#editor-player', set);
+    typeInto(editor, '#editor-set', set);
+    typeInto(editor, '#editor-img', img);
+    typeInto(editor, '#editor-price', price);
+    return editor.getFormData();
+  }
+
+  // The link card as the editor saves it, with a hand-written stack
+  function linkCard(stack) {
+    const editor = makeEditor();
+    editor.openNew();
+    typeInto(editor, '#editor-player', 'Jayden Daniels');
+    chooseLink(editor, LINK);
+    typeInto(editor, '#editor-stack-images', stack.join('\n'));
+    return editor.getFormData();
+  }
+
+  async function loadWith(linkedCards, card) {
+    sync.loadCardData = vi.fn(async (id) => (id === 'jayden-daniels' && linkedCards ? { cards: linkedCards } : null));
+    engine.cards = [card];
+    await engine._loadLinkedStats();
+    return engine._stackSources(card);
+  }
+
+  beforeEach(() => {
+    engine = Object.create(ChecklistEngine.prototype);
+    engine.id = 'washington-qbs';
+    engine.config = { dataShape: 'flat', customFields: CUSTOM_FIELDS, cardDisplay: {} };
+    sync = {
+      isLoggedIn: () => true,
+      loadAllStats: vi.fn(async () => ({ 'jayden-daniels': { owned: 12, total: 43 } })),
+      loadPublicStats: vi.fn(async () => ({})),
+      loadCardData: vi.fn(async () => null),
+      loadPublicCardData: vi.fn(async () => null),
+      loadChecklistConfig: vi.fn(async () => null),
+      loadPublicChecklistConfig: vi.fn(async () => null),
+      loadOwnedCards: vi.fn(async () => null),
+      loadPublicOwnedCards: vi.fn(async () => null),
+    };
+    window.githubSync = sync;
+  });
+
+  afterEach(() => {
+    delete window.githubSync;
+    document.body.innerHTML = '';
+  });
+
+  it('saves the stack the way the fixtures assume', () => {
+    expect(linkCard([IMG_A, STALE]).stackImages).toEqual([IMG_A, STALE]);
+  });
+
+  it('replaces images no linked card uses with its most valuable ones', async () => {
+    const linked = [
+      linkedCard({ set: 'Base', img: IMG_A, price: '1' }),
+      linkedCard({ set: 'Prizm', img: IMG_B, price: '105' }),
+      linkedCard({ set: 'Select', img: IMG_C, price: '5' }),
+      linkedCard({ set: 'Donruss', img: IMG_D, price: '2' }),
+    ];
+
+    const stack = await loadWith(linked, linkCard([WRONG_PLAYER, STALE, `${R2}/jayden-daniels/gone.webp`]));
+
+    expect(stack).toEqual([IMG_B, IMG_C, IMG_D]);
+  });
+
+  it('keeps hand-picked images that are still in use, in their order, and fills behind them', async () => {
+    const linked = [
+      linkedCard({ set: 'Base', img: IMG_A, price: '1' }),
+      linkedCard({ set: 'Prizm', img: IMG_B, price: '105' }),
+      linkedCard({ set: 'Select', img: IMG_C, price: '5' }),
+    ];
+
+    const stack = await loadWith(linked, linkCard([IMG_A, STALE, IMG_C]));
+
+    expect(stack).toEqual([IMG_A, IMG_C, IMG_B]);
+  });
+
+  it('leaves a fully valid stack exactly as saved', async () => {
+    const linked = [
+      linkedCard({ set: 'Base', img: IMG_A, price: '1' }),
+      linkedCard({ set: 'Prizm', img: IMG_B, price: '105' }),
+      linkedCard({ set: 'Select', img: IMG_C, price: '5' }),
+      linkedCard({ set: 'Donruss', img: IMG_D, price: '50' }),
+    ];
+
+    expect(await loadWith(linked, linkCard([IMG_C, IMG_A, IMG_D]))).toEqual([IMG_C, IMG_A, IMG_D]);
+  });
+
+  it('fills from owned cards before more valuable unowned ones', async () => {
+    const linked = [
+      linkedCard({ set: 'Flawless Patch', img: IMG_A, price: '7000' }),
+      linkedCard({ set: 'Prizm Silver', img: IMG_B, price: '105' }),
+      linkedCard({ set: 'Select Silver', img: IMG_C, price: '5' }),
+    ];
+    const page = Object.create(ChecklistEngine.prototype);
+    page.config = { dataShape: 'flat', cardDisplay: {} };
+    page.checklistManager = new ChecklistManager({ checklistId: 'jayden-daniels' });
+    sync.loadChecklistConfig = vi.fn(async () => page.config);
+    sync.loadOwnedCards = vi.fn(async () => [page.getCardId(linked[1]), page.getCardId(linked[2])]);
+
+    expect(await loadWith(linked, linkCard([STALE]))).toEqual([IMG_B, IMG_C, IMG_A]);
+  });
+
+  it('repairs the stack for a signed-out visitor from the public gist', async () => {
+    sync.isLoggedIn = () => false;
+    sync.loadPublicStats = vi.fn(async () => ({ 'jayden-daniels': { owned: 2, total: 3 } }));
+    const linked = [
+      linkedCard({ set: 'Flawless Patch', img: IMG_A, price: '7000' }),
+      linkedCard({ set: 'Prizm Silver', img: IMG_B, price: '105' }),
+    ];
+    const page = Object.create(ChecklistEngine.prototype);
+    page.config = { dataShape: 'flat', cardDisplay: {} };
+    page.checklistManager = new ChecklistManager({ checklistId: 'jayden-daniels' });
+    sync.loadPublicCardData = vi.fn(async () => ({ cards: linked }));
+    sync.loadPublicChecklistConfig = vi.fn(async () => page.config);
+    sync.loadPublicOwnedCards = vi.fn(async () => [page.getCardId(linked[1])]);
+    const card = linkCard([STALE]);
+    engine.cards = [card];
+
+    await engine._loadLinkedStats();
+
+    expect(sync.loadCardData).not.toHaveBeenCalled();
+    expect(sync.loadOwnedCards).not.toHaveBeenCalled();
+    expect(engine._stackSources(card)).toEqual([IMG_B, IMG_A]);
+  });
+
+  it('renders the stack as saved when the linked checklist cannot be read', async () => {
+    const stack = await loadWith(null, linkCard([IMG_A, STALE]));
+
+    expect(sync.loadPublicCardData).toHaveBeenCalledWith('jayden-daniels');
+    expect(stack).toEqual([IMG_A, STALE]);
+  });
+
+  it('renders the stack as saved when reading the linked checklist throws', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sync.loadCardData = vi.fn(async () => { throw new Error('rate limited'); });
+    const card = linkCard([IMG_A, STALE]);
+    engine.cards = [card];
+
+    await engine._loadLinkedStats();
+
+    expect(engine._linkedStats).toEqual({ 'jayden-daniels': { owned: 12, total: 43 } });
+    expect(engine._stackSources(card)).toEqual([IMG_A, STALE]);
+    console.warn.mockRestore();
+  });
+
+  it('does not invent a stack for a link card that never had one', async () => {
+    const editor = makeEditor();
+    editor.openNew();
+    typeInto(editor, '#editor-player', 'Jayden Daniels');
+    chooseLink(editor, LINK);
+    const card = editor.getFormData();
+    expect(card.stackImages).toBeUndefined();
+
+    expect(await loadWith([linkedCard({ set: 'Prizm', img: IMG_B, price: '105' })], card)).toEqual([]);
+  });
+
+  it('puts the repaired images in the rendered tile', async () => {
+    const linked = [
+      linkedCard({ set: 'Prizm', img: IMG_B, price: '105' }),
+      linkedCard({ set: 'Select', img: IMG_C, price: '5' }),
+    ];
+    const card = linkCard([STALE, WRONG_PLAYER]);
+    await loadWith(linked, card);
+
+    document.body.innerHTML = engine._renderCollectionLinkCard(card, 0, 'link-1');
+    const srcs = [...document.querySelectorAll('.card-stack img')].map(img => img.getAttribute('src'));
+
+    expect(srcs).toHaveLength(2);
+    expect(srcs).toEqual([IMG_B, IMG_C]);
   });
 });
 
