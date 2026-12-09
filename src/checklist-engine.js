@@ -152,6 +152,7 @@ class ChecklistEngine {
         this._initOwnedToggle();
         this._initCollectionLinkNav();
         this._initImageFallback();
+        this._initStackImageCheck();
 
         // Render
         this._renderFilters();
@@ -528,10 +529,14 @@ class ChecklistEngine {
         const linked = (this._linkedImages || {})[collectionLinkTargetId(card.collectionLink)];
         if (!linked || saved.length === 0) return saved;
 
-        const kept = [...new Set(saved.filter(src => linked.valid.has(src)))];
+        // Images the page has already found to be landscape or broken
+        // (_checkStackImage) are skipped up front, so a re-render does not show
+        // them again only to swap them out a second time.
+        const rejected = this._stackRejected || new Set();
+        const kept = [...new Set(saved.filter(src => linked.valid.has(src) && !rejected.has(src)))];
         for (const src of linked.ranked) {
             if (kept.length >= STACK_SIZE) break;
-            if (!kept.includes(src)) kept.push(src);
+            if (!kept.includes(src) && !rejected.has(src)) kept.push(src);
         }
         return kept;
     }
@@ -1320,6 +1325,57 @@ class ChecklistEngine {
             if (img?.tagName !== 'IMG' || !img.classList.contains('card-image')) return;
             CardRenderer.replaceBrokenImage(img);
         }, true);
+    }
+
+    // A collection tile's stack is laid out for upright cards: three portraits
+    // fanned over each other. A landscape card - a Flawless patch, a horizontal
+    // insert - is twice as wide at the same width setting and sprawls across the
+    // others. Nothing in the card data says which way a card is turned, so this
+    // finds out the only way it can, from the image once it has loaded, and swaps
+    // a landscape one (or one that fails to load) for the linked checklist's next
+    // best image. Each stack image stays hidden until it has passed (see
+    // .card-stack img in shared.css), so the swap is never seen.
+    //
+    // Rejections are remembered for the page's life, and _stackSources skips
+    // them, so the re-render every owned toggle triggers starts from the
+    // corrected stack instead of repeating the swap. Load and error events do not
+    // bubble, hence the capture phase, as in _initImageFallback.
+    _initStackImageCheck() {
+        if (this._stackImageCheckBound) return;
+        const container = document.getElementById('sections-container');
+        if (!container) return;
+        this._stackImageCheckBound = true;
+        container.addEventListener('load', (e) => this._checkStackImage(e.target, false), true);
+        container.addEventListener('error', (e) => this._checkStackImage(e.target, true), true);
+    }
+
+    _checkStackImage(img, failed) {
+        if (img?.tagName !== 'IMG' || !img.parentElement?.classList.contains('card-stack')) return;
+        const src = img.getAttribute('src');
+        const landscape = !failed && img.naturalWidth > img.naturalHeight;
+        if (!failed && !landscape) {
+            img.classList.add('stack-ok');
+            return;
+        }
+
+        this._stackRejected ||= new Set();
+        this._stackRejected.add(src);
+        const stack = img.parentElement;
+        const tile = stack.closest('.card.collection-link');
+        const linked = (this._linkedImages || {})[collectionLinkTargetId(tile?.dataset.collectionLink)];
+        const inStack = new Set([...stack.querySelectorAll('img')].map(el => el.getAttribute('src')));
+        const spare = (linked?.ranked || []).find(s => !inStack.has(s) && !this._stackRejected.has(s));
+
+        if (spare) {
+            img.classList.remove('stack-ok');
+            img.setAttribute('src', spare);
+        } else if (failed) {
+            // Nothing left to try. A gap reads better than a broken-image icon.
+            img.remove();
+        } else {
+            // A landscape card beats an empty slot
+            img.classList.add('stack-ok');
+        }
     }
 
     // toggleOwned synchronously calls onOwnedChange, which re-renders the cards
