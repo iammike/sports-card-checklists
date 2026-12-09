@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 
 const CardEditorModal = globalThis.CardEditorModal;
 const ChecklistEngine = globalThis.ChecklistEngine;
@@ -738,5 +740,169 @@ describe('the engine with no sync module loaded at all', () => {
     // The optional-chained isLoggedIn check guards only its own branch; the public
     // read after it is bare, so this reached it and threw a ReferenceError
     await expect(engine._loadCardData()).rejects.toThrow('Failed to load card data');
+  });
+});
+
+// The stack fans three upright cards over each other; a landscape card sprawls
+// across the other two. Orientation is not in the card data, so the engine reads
+// it from each image as it loads and swaps a wide (or broken) one for the linked
+// checklist's next best. jsdom never decodes images, so these set the natural
+// size and fire the event a decode would.
+describe('a collection link stack only shows upright cards', () => {
+  let engine;
+  let container;
+  const WIDE = `${R2}/jayden-daniels/flawless_patch.webp`;
+
+  function linkedCard({ set, img, price = '' }) {
+    const editor = makeEditor();
+    editor.openNew();
+    typeInto(editor, '#editor-player', set);
+    typeInto(editor, '#editor-set', set);
+    typeInto(editor, '#editor-img', img);
+    typeInto(editor, '#editor-price', price);
+    return editor.getFormData();
+  }
+
+  function linkCard(stack) {
+    const editor = makeEditor();
+    editor.openNew();
+    typeInto(editor, '#editor-player', 'Jayden Daniels');
+    chooseLink(editor, LINK);
+    typeInto(editor, '#editor-stack-images', stack.join('\n'));
+    return editor.getFormData();
+  }
+
+  async function renderTile(linkedCards, card) {
+    window.githubSync = {
+      isLoggedIn: () => true,
+      loadAllStats: vi.fn(async () => ({})),
+      loadPublicStats: vi.fn(async () => ({})),
+      loadCardData: vi.fn(async () => ({ cards: linkedCards })),
+      loadPublicCardData: vi.fn(async () => null),
+      loadChecklistConfig: vi.fn(async () => null),
+      loadPublicChecklistConfig: vi.fn(async () => null),
+      loadOwnedCards: vi.fn(async () => null),
+      loadPublicOwnedCards: vi.fn(async () => null),
+    };
+    engine.cards = [card];
+    await engine._loadLinkedStats();
+    container.innerHTML = engine._renderCollectionLinkCard(card, 0, 'link-1');
+  }
+
+  const stackImgs = () => [...container.querySelectorAll('.card-stack img')];
+  const srcs = () => stackImgs().map(img => img.getAttribute('src'));
+
+  function load(img, width, height) {
+    Object.defineProperty(img, 'naturalWidth', { value: width, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: height, configurable: true });
+    img.dispatchEvent(new Event('load'));
+  }
+  const imgFor = (src) => stackImgs().find(img => img.getAttribute('src') === src);
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="sections-container"></div>';
+    container = document.getElementById('sections-container');
+    engine = Object.create(ChecklistEngine.prototype);
+    engine.id = 'washington-qbs';
+    engine.config = { dataShape: 'flat', customFields: CUSTOM_FIELDS, cardDisplay: {} };
+    engine._initStackImageCheck();
+  });
+
+  afterEach(() => {
+    delete window.githubSync;
+    document.body.innerHTML = '';
+  });
+
+  it('shows an upright card once it has loaded', async () => {
+    await renderTile([linkedCard({ set: 'Prizm', img: IMG_A, price: '5' })], linkCard([IMG_A]));
+    expect(stackImgs()).toHaveLength(1);
+    expect(imgFor(IMG_A).classList.contains('stack-ok')).toBe(false);
+
+    load(imgFor(IMG_A), 400, 560);
+
+    expect(imgFor(IMG_A).classList.contains('stack-ok')).toBe(true);
+  });
+
+  it('swaps a landscape card for the next best upright one', async () => {
+    const linked = [
+      linkedCard({ set: 'Flawless', img: WIDE, price: '180' }),
+      linkedCard({ set: 'Optic', img: IMG_A, price: '300' }),
+      linkedCard({ set: 'Select', img: IMG_B, price: '110' }),
+      linkedCard({ set: 'Donruss', img: IMG_C, price: '20' }),
+    ];
+    await renderTile(linked, linkCard([IMG_A, WIDE, IMG_B]));
+    expect(srcs()).toEqual([IMG_A, WIDE, IMG_B]);
+
+    const wide = imgFor(WIDE);
+    load(wide, 560, 400);
+
+    expect(wide.getAttribute('src')).toBe(IMG_C);
+    expect(wide.classList.contains('stack-ok')).toBe(false);
+    load(wide, 400, 560);
+    expect(wide.classList.contains('stack-ok')).toBe(true);
+    expect(srcs()).toEqual([IMG_A, IMG_C, IMG_B]);
+  });
+
+  it('swaps a broken image too', async () => {
+    const linked = [
+      linkedCard({ set: 'Optic', img: IMG_A, price: '300' }),
+      linkedCard({ set: 'Select', img: IMG_B, price: '110' }),
+      linkedCard({ set: 'Prizm', img: IMG_C, price: '50' }),
+      linkedCard({ set: 'Donruss', img: IMG_D, price: '20' }),
+    ];
+    await renderTile(linked, linkCard([IMG_A, IMG_B, IMG_C]));
+
+    imgFor(IMG_B).dispatchEvent(new Event('error'));
+
+    expect(srcs()).toEqual([IMG_A, IMG_D, IMG_C]);
+  });
+
+  it('remembers what it rejected, so a re-render starts from the corrected stack', async () => {
+    const linked = [
+      linkedCard({ set: 'Flawless', img: WIDE, price: '500' }),
+      linkedCard({ set: 'Optic', img: IMG_A, price: '300' }),
+      linkedCard({ set: 'Select', img: IMG_B, price: '110' }),
+      linkedCard({ set: 'Donruss', img: IMG_C, price: '20' }),
+    ];
+    const card = linkCard([WIDE, IMG_A, IMG_B]);
+    await renderTile(linked, card);
+    load(imgFor(WIDE), 560, 400);
+
+    container.innerHTML = engine._renderCollectionLinkCard(card, 0, 'link-1');
+
+    expect(srcs()).toEqual([IMG_A, IMG_B, IMG_C]);
+  });
+
+  it('keeps a landscape card when there is nothing upright left to use', async () => {
+    await renderTile([linkedCard({ set: 'Flawless', img: WIDE, price: '500' })], linkCard([WIDE]));
+
+    load(imgFor(WIDE), 560, 400);
+
+    expect(srcs()).toEqual([WIDE]);
+    expect(imgFor(WIDE).classList.contains('stack-ok')).toBe(true);
+  });
+
+  it('drops a broken image with no replacement rather than showing the broken icon', async () => {
+    await renderTile([linkedCard({ set: 'Optic', img: IMG_A, price: '300' })], linkCard([IMG_A]));
+
+    stackImgs()[0].dispatchEvent(new Event('error'));
+
+    expect(stackImgs()).toHaveLength(0);
+  });
+
+  it('leaves ordinary card images alone', async () => {
+    container.innerHTML = '<div class="card"><img class="card-image" src="x.webp"></div>';
+    const img = container.querySelector('img');
+
+    load(img, 560, 400);
+
+    expect(img.getAttribute('src')).toBe('x.webp');
+    expect(img.classList.contains('stack-ok')).toBe(false);
+  });
+
+  it('keeps stack images hidden until they pass', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '..', 'shared.css'), 'utf-8')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.card\.collection-link \.card-stack img:not\(\.stack-ok\)\s*\{\s*visibility:\s*hidden;?\s*\}/);
   });
 });
