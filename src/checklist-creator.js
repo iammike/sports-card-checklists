@@ -670,6 +670,15 @@ class ChecklistCreatorModal {
 
     // ---- Subtitle line rows ----
 
+    // A subtitle line is a bottom-position field, typed text or yes/no. Both the
+    // load and the sort list read through this: _buildConfig rebuilds
+    // customFields from the rows alone, so a field this skips is not just
+    // hidden from the form - the next settings save deletes it.
+    static _isSubtitleField(key, field) {
+        return key !== 'player' && field?.position === 'bottom'
+            && (field.type === 'text' || field.type === 'checkbox');
+    }
+
     _addSubtitleLineRow(data) {
         const list = this.backdrop.querySelector('#creator-subtitle-lines-list');
         const row = document.createElement('div');
@@ -679,11 +688,13 @@ class ChecklistCreatorModal {
         const label = data?.label || '';
         const key = data?.key || '';
         const pill = data?.pill || false;
+        const yesNo = data?.yesNo || false;
         const isExisting = this.editMode && !!data?.key;
 
         row.innerHTML = `
             <input type="color" value="${this._escAttr(color)}" title="Text color for this line">
             <button type="button" class="creator-pill-toggle ${pill ? 'active' : ''}" title="Toggle pill background">pill</button>
+            <button type="button" class="creator-pill-toggle creator-yesno-toggle ${yesNo ? 'active' : ''}" title="Yes/no: a checkbox on each card that shows this label when ticked, instead of typed text">yes/no</button>
             <div class="creator-row-label">
                 <input type="text" placeholder="Field label (e.g. Years Active)" value="${this._escAttr(label)}">
             </div>
@@ -695,9 +706,9 @@ class ChecklistCreatorModal {
             <button type="button" class="creator-row-remove" title="Remove">&times;</button>
         `;
 
-        row.querySelector('.creator-pill-toggle').onclick = (e) => {
-            e.currentTarget.classList.toggle('active');
-        };
+        row.querySelectorAll('.creator-pill-toggle').forEach(btn => {
+            btn.onclick = (e) => e.currentTarget.classList.toggle('active');
+        });
 
         const labelInput = row.querySelector('.creator-row-label input');
         const idSpan = row.querySelector('.creator-row-id');
@@ -744,8 +755,9 @@ class ChecklistCreatorModal {
             const idText = row.querySelector('.creator-row-id').textContent.trim();
             const key = idText || this._slugify(label);
             const color = row.querySelector('input[type="color"]').value;
-            const pill = row.querySelector('.creator-pill-toggle')?.classList.contains('active') || false;
-            lines.push({ key, label, color, pill });
+            const pill = row.querySelector('.creator-pill-toggle:not(.creator-yesno-toggle)')?.classList.contains('active') || false;
+            const yesNo = row.querySelector('.creator-yesno-toggle')?.classList.contains('active') || false;
+            lines.push({ key, label, color, pill, yesNo });
         });
         return lines;
     }
@@ -847,8 +859,8 @@ class ChecklistCreatorModal {
         this.backdrop.querySelector('#creator-subtitle-lines-list').innerHTML = '';
         if (config.customFields) {
             Object.entries(config.customFields).forEach(([key, field]) => {
-                if (field.position === 'bottom' && field.type === 'text' && key !== 'player') {
-                    this._addSubtitleLineRow({ key, label: field.label, color: field.color || '#888888', pill: field.pill || false });
+                if (ChecklistCreatorModal._isSubtitleField(key, field)) {
+                    this._addSubtitleLineRow({ key, label: field.label, color: field.color || '#888888', pill: field.pill || false, yesNo: field.type === 'checkbox' });
                 }
             });
         }
@@ -870,7 +882,7 @@ class ChecklistCreatorModal {
         const subtitleLines = [];
         if (config.customFields) {
             Object.entries(config.customFields).forEach(([key, field]) => {
-                if (field.position === 'bottom' && field.type === 'text' && key !== 'player') {
+                if (ChecklistCreatorModal._isSubtitleField(key, field)) {
                     subtitleLines.push({ key, label: field.label });
                 }
             });
@@ -967,7 +979,7 @@ class ChecklistCreatorModal {
         subtitleLines.forEach(line => {
             customFields[line.key] = {
                 label: line.label,
-                type: 'text',
+                type: line.yesNo ? 'checkbox' : 'text',
                 position: 'bottom',
                 color: line.color !== '#888888' ? line.color : undefined,
                 pill: line.pill || undefined,

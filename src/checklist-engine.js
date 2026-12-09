@@ -1418,6 +1418,17 @@ class ChecklistEngine {
         return `<div class="player-name">${sanitizeText(card.player)}${posHtml}</div>`;
     }
 
+    // What a subtitle line says. A yes/no field (type 'checkbox') stores true
+    // and shows its own label - "Ring of Fame" - rather than the word "true".
+    // The same holds for a text field holding true, which is what a field
+    // switched from yes/no back to text still has stored until it is retyped.
+    // A yes/no field still holding the text it had before the switch (every
+    // Ring of Fame card did) shows the label too, so the switch needs no data
+    // migration and cannot leave two spellings of the same pill.
+    static _subtitleText(value, config) {
+        return config.type === 'checkbox' || value === true ? config.label : value;
+    }
+
     _subtitleLinesHtml(card) {
         const customFields = this.config.customFields || {};
         const subtitleFields = Object.entries(customFields)
@@ -1436,7 +1447,7 @@ class ChecklistEngine {
             const r = parseInt(color.slice(1, 3), 16), g = parseInt(color.slice(3, 5), 16), b = parseInt(color.slice(5, 7), 16);
             const pillStyle = config.pill ? `;background:rgba(${r},${g},${b},0.12)` : '';
             const pillClass = config.pill ? ' pill' : '';
-            html += `<div class="card-subtitle-line${pillClass}" style="color:${color}${pillStyle}">${sanitizeText(card[key])}</div>`;
+            html += `<div class="card-subtitle-line${pillClass}" style="color:${color}${pillStyle}">${sanitizeText(ChecklistEngine._subtitleText(card[key], config))}</div>`;
         });
         return html;
     }
@@ -2344,7 +2355,14 @@ class ChecklistEngine {
                 // Custom field sort (e.g. 'field:years-active')
                 if (sortBy.startsWith('field:')) {
                     const fieldKey = sortBy.slice(6);
-                    sorted.sort((a, b) => (a[fieldKey] || '').localeCompare(b[fieldKey] || ''));
+                    if ((this.config.customFields || {})[fieldKey]?.type === 'checkbox') {
+                        // Yes/no: ticked first, list order kept within each (stable sort)
+                        sorted.sort((a, b) => (b[fieldKey] ? 1 : 0) - (a[fieldKey] ? 1 : 0));
+                    } else {
+                        // String() so a stray non-string (a true left by a yes/no
+                        // field switched back to text) cannot throw mid-render
+                        sorted.sort((a, b) => String(a[fieldKey] || '').localeCompare(String(b[fieldKey] || '')));
+                    }
                 }
                 break;
         }
