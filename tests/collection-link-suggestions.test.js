@@ -906,3 +906,72 @@ describe('a collection link stack only shows upright cards', () => {
     expect(css).toMatch(/\.card\.collection-link \.card-stack img:not\(\.stack-ok\)\s*\{\s*visibility:\s*hidden;?\s*\}/);
   });
 });
+
+// A collection tile used to show only the player's name, dropping the position,
+// years, accomplishments and Ring of Fame pill the editor had saved on it - so on
+// washington-legends the Jayden Daniels tile was the one player with no details.
+describe('a collection tile shows the same player details as a card', () => {
+  // washington-legends' own customFields, trimmed to the ones a tile shows
+  const LEGENDS_FIELDS = {
+    player: { label: 'Player Name', type: 'text', fullWidth: false },
+    position: { label: 'Position', type: 'text', narrow: true },
+    years: { label: 'Years', type: 'text', position: 'bottom', color: '#ffb612' },
+    accomplishments: { label: 'Accomplishments', type: 'text', position: 'bottom' },
+    'ring-of-fame': { label: 'Ring of Fame', type: 'text', position: 'bottom', color: '#ffb613', pill: true },
+  };
+
+  function legendsLinkCard({ accomplishments = '1x PB, OROY' } = {}) {
+    const editor = makeEditor({ customFields: LEGENDS_FIELDS });
+    editor.openNew();
+    typeInto(editor, '#editor-player', 'Jayden Daniels');
+    typeInto(editor, '#editor-position', 'QB');
+    typeInto(editor, '#editor-years', '2024-present');
+    typeInto(editor, '#editor-accomplishments', accomplishments);
+    typeInto(editor, '#editor-ring-of-fame', 'Ring of Fame');
+    chooseLink(editor, LINK);
+    return editor.getFormData();
+  }
+
+  function render(card) {
+    const engine = Object.create(ChecklistEngine.prototype);
+    engine.config = { dataShape: 'categories', customFields: LEGENDS_FIELDS, cardDisplay: { showPosition: true } };
+    document.body.innerHTML = engine._renderCollectionLinkCard(card, 0, 'link-1');
+    return document.querySelector('.card.collection-link');
+  }
+
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('saves the details the way the fixture assumes', () => {
+    const card = legendsLinkCard();
+    expect(card.collectionLink).toBe(LINK);
+    expect(card.position).toBe('QB');
+    expect(card['ring-of-fame']).toBe('Ring of Fame');
+  });
+
+  it('shows the position beside the name', () => {
+    const tile = render(legendsLinkCard());
+    expect(tile.querySelector('.player-name .player-position').textContent).toBe('QB');
+  });
+
+  it('shows every subtitle field, in config order, with the pill styled as one', () => {
+    const tile = render(legendsLinkCard());
+    const lines = [...tile.querySelectorAll('.card-subtitle-line')];
+
+    expect(lines).toHaveLength(3);
+    expect(lines.map(l => l.textContent)).toEqual(['2024-present', '1x PB, OROY', 'Ring of Fame']);
+    expect(lines[2].classList.contains('pill')).toBe(true);
+  });
+
+  it('escapes them like a card does', () => {
+    const tile = render(legendsLinkCard({ accomplishments: '<img src=x onerror=alert(1)>' }));
+    expect(tile.querySelectorAll('img[onerror]')).toHaveLength(0);
+    expect(tile.querySelectorAll('.card-subtitle-line')[1].textContent).toBe('<img src=x onerror=alert(1)>');
+  });
+
+  it('keeps the details above the call to action', () => {
+    const tile = render(legendsLinkCard());
+    const order = [...tile.children].map(el => el.className);
+    expect(order.indexOf('player-name')).toBeLessThan(order.indexOf('collection-cta'));
+    expect(order.lastIndexOf('card-subtitle-line pill')).toBeLessThan(order.indexOf('collection-cta'));
+  });
+});
