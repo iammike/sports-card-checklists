@@ -1106,6 +1106,30 @@ class ChecklistEngine {
         }
 
         document.getElementById('dynamic-theme').textContent = css;
+        ChecklistEngine._setThemeColor(ChecklistEngine._pageColor(isDark, dark));
+    }
+
+    // One solid colour standing in for the page background. Safari paints its
+    // own toolbars (the side bar on a phone held sideways, the status-bar area)
+    // from <meta name="theme-color">, and without one it fell back to white -
+    // a dark theme's background is a gradient, which it cannot sample. For a
+    // dark theme this is the gradient's midpoint, dark colour into #1a1a1a.
+    static _pageColor(isDark, darkColor) {
+        if (!isDark) return '#f5f5f5';
+        if (!/^#[0-9a-f]{6}$/i.test(darkColor || '')) return '#1a1a1a';
+        const mid = (i) => Math.round((parseInt(darkColor.slice(i, i + 2), 16) + 0x1a) / 2)
+            .toString(16).padStart(2, '0');
+        return `#${mid(1)}${mid(3)}${mid(5)}`;
+    }
+
+    static _setThemeColor(color) {
+        let meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'theme-color';
+            document.head.appendChild(meta);
+        }
+        meta.content = color;
     }
 
     // Adjusts a color (darken or lighten) until it meets the target contrast ratio against bg

@@ -1,0 +1,43 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+
+const ChecklistEngine = globalThis.ChecklistEngine;
+
+// Safari tints its own toolbars - the side bar on a phone held sideways - from
+// <meta name="theme-color">. Without one it drew a white bar beside a dark
+// checklist, since a dark theme's background is a gradient it cannot sample.
+
+function applyTheme(theme) {
+    if (!document.getElementById('dynamic-theme')) {
+        const style = document.createElement('style');
+        style.id = 'dynamic-theme';
+        document.head.appendChild(style);
+    }
+    const engine = Object.create(ChecklistEngine.prototype);
+    engine.config = { theme };
+    engine._applyTheme();
+    const metas = document.querySelectorAll('meta[name="theme-color"]');
+    expect(metas.length).toBe(1);
+    return metas[0].content;
+}
+
+describe('the browser toolbar colour', () => {
+    beforeEach(() => document.querySelectorAll('meta[name="theme-color"]').forEach(m => m.remove()));
+
+    it('is the middle of a dark theme gradient', () => {
+        // Washington: #5a1414 into #1a1a1a
+        expect(applyTheme({ darkTheme: true, darkColor: '#5a1414' })).toBe('#3a1717');
+    });
+
+    it('matches the light page background on a light theme', () => {
+        expect(applyTheme({ primaryColor: '#667eea', darkColor: '#764ba2' })).toBe('#f5f5f5');
+    });
+
+    it('falls back to near-black for a dark theme without a usable colour', () => {
+        expect(applyTheme({ darkTheme: true, darkColor: 'maroon' })).toBe('#1a1a1a');
+    });
+
+    it('updates the one tag when the theme changes, rather than adding another', () => {
+        applyTheme({ darkTheme: true, darkColor: '#5a1414' });
+        expect(applyTheme({ primaryColor: '#667eea' })).toBe('#f5f5f5');
+    });
+});
