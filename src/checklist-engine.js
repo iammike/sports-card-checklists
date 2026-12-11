@@ -1100,20 +1100,26 @@ class ChecklistEngine {
             });
         }
 
+        // A solid root colour, under the body's gradient. Safari since iOS 26
+        // ignores theme-color and tints its toolbars by sampling the page
+        // background, and a gradient gives it nothing to sample, so it drew
+        // them white. This also fills the overscroll area above the nav.
+        const pageColor = ChecklistEngine._pageColor(isDark, dark);
+        css += `\nhtml { background-color: ${pageColor}; }\n`;
+
         // Page-specific custom CSS
         if (this.config.customCss) {
             css += this.config.customCss;
         }
 
         document.getElementById('dynamic-theme').textContent = css;
-        ChecklistEngine._setThemeColor(ChecklistEngine._pageColor(isDark, dark));
+        ChecklistEngine._setThemeColor(pageColor);
     }
 
-    // One solid colour standing in for the page background. Safari paints its
-    // own toolbars (the side bar on a phone held sideways, the status-bar area)
-    // from <meta name="theme-color">, and without one it fell back to white -
-    // a dark theme's background is a gradient, which it cannot sample. For a
-    // dark theme this is the gradient's midpoint, dark colour into #1a1a1a.
+    // One solid colour standing in for the page background, for browsers to
+    // paint their own toolbars with: the root background (Safari 26+) and
+    // <meta name="theme-color"> (older Safari). For a dark theme this is the
+    // gradient's midpoint, dark colour into #1a1a1a.
     static _pageColor(isDark, darkColor) {
         if (!isDark) return '#f5f5f5';
         if (!/^#[0-9a-f]{6}$/i.test(darkColor || '')) return '#1a1a1a';

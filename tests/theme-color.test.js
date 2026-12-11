@@ -32,6 +32,13 @@ describe('the browser toolbar colour', () => {
         expect(applyTheme({ primaryColor: '#667eea', darkColor: '#764ba2' })).toBe('#f5f5f5');
     });
 
+    // Safari 26 ignores theme-color and samples the page background instead
+    it('gives the page root the same solid colour', () => {
+        applyTheme({ darkTheme: true, darkColor: '#5a1414' });
+        const css = document.getElementById('dynamic-theme').textContent;
+        expect(css).toMatch(/html \{ background-color: #3a1717; \}/);
+    });
+
     it('falls back to near-black for a dark theme without a usable colour', () => {
         expect(applyTheme({ darkTheme: true, darkColor: 'maroon' })).toBe('#1a1a1a');
     });
