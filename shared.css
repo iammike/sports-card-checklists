@@ -525,13 +525,17 @@ h1 {
     .nav-dropdown {
         right: -8px;
     }
+}
 
-    /* Phones. Once the links have collapsed into the hamburger there is room
-       for the wordmark again, and without it the bar was a 24px glyph and a
-       20px hamburger - small to read and smaller to hit. Only in compact mode:
-       nav.js measures overflow with nav-compact removed, so the text stays
-       hidden for that measurement and cannot tip a row of links into compact.
-       Tap targets are 44px, Apple's minimum. */
+/* Phones and other touch screens. Once the links have collapsed into the
+   hamburger there is room for the wordmark again, and without it the bar was a
+   24px glyph and a 20px hamburger - small to read and smaller to hit. Only in
+   compact mode: nav.js measures overflow with nav-compact removed, so the text
+   stays hidden for that measurement and cannot tip a row of links into compact.
+   Tap targets are 44px, Apple's minimum. (pointer: coarse) covers a phone held
+   sideways, which is wider than 768px but still collapses the links and is
+   still tapped with a finger. */
+@media (max-width: 768px), (pointer: coarse) {
     .nav-bar.nav-compact .nav-inner {
         padding-top: 6px;
         padding-bottom: 6px;

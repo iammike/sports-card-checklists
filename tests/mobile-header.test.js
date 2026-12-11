@@ -42,7 +42,11 @@ const px = (decls, prop) => {
 };
 
 describe('the phone nav bar', () => {
-    const phone = () => mediaBlock('(max-width: 768px)');
+    // A phone held sideways is wider than 768px, so the enlarged compact bar
+    // also applies to any touch screen. The wordmark-hiding rule stays
+    // width-only: it is a narrow-screen space saving, not a touch one.
+    const phone = () => mediaBlock('(max-width: 768px), (pointer: coarse)');
+    const narrow = () => mediaBlock('(max-width: 768px)');
 
     it('shows the wordmark once the links have collapsed', () => {
         expect(rule(phone(), '.nav-bar.nav-compact .nav-brand-text')).toMatch(/display:\s*inline/);
@@ -51,7 +55,12 @@ describe('the phone nav bar', () => {
     // nav.js measures overflow with nav-compact removed. If the wordmark showed
     // outside compact mode it would widen the row being measured.
     it('keeps it hidden outside compact mode, where nav.js measures', () => {
-        expect(rule(phone(), '.nav-brand-text')).toMatch(/display:\s*none/);
+        expect(rule(narrow(), '.nav-brand-text')).toMatch(/display:\s*none/);
+    });
+
+    it('applies to a phone held sideways, not just narrow screens', () => {
+        expect(css).toContain('@media (max-width: 768px), (pointer: coarse) {');
+        expect(narrow()).not.toContain('.nav-bar.nav-compact');
     });
 
     it('gives the hamburger a 44px tap target', () => {
