@@ -48,3 +48,18 @@ describe('the browser toolbar colour', () => {
         expect(applyTheme({ primaryColor: '#667eea' })).toBe('#f5f5f5');
     });
 });
+
+describe('the index page toolbar colour', async () => {
+    const { readFileSync } = await import('fs');
+    const { resolve } = await import('path');
+    const html = readFileSync(resolve(import.meta.dirname, '..', 'index.html'), 'utf-8');
+    const noComments = html.replace(/\/\*[\s\S]*?\*\//g, '');
+
+    // Its body is a fixed gradient, #1a1a2e into #16213e; this is the midpoint.
+    it('sets the same solid colour on the root and in theme-color', () => {
+        expect(noComments.match(/html\s*\{\s*background-color:\s*(#[0-9a-f]{6});/i)?.[1]).toBe('#181e36');
+        const metas = [...html.matchAll(/<meta name="theme-color" content="([^"]+)">/g)];
+        expect(metas.length).toBe(1);
+        expect(metas[0][1]).toBe('#181e36');
+    });
+});

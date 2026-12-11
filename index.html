@@ -7,6 +7,7 @@
          mode leaves the page alone instead of darkening some elements and not
          others. A bare "light" does not opt out; the "only" is the opt-out. -->
     <meta name="color-scheme" content="only light">
+    <meta name="theme-color" content="#181e36">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; img-src 'self' https: data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://api.github.com https://cards-oauth.iammikec.workers.dev https://cdnjs.cloudflare.com;">
     <title>Mike's Sports Card Checklists</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -17,6 +18,11 @@
     <style>
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
+        /* Solid stand-in for the body gradient's midpoint. Safari 26 tints its
+           toolbars by sampling the page background and cannot sample a
+           gradient, so it drew them white; older Safari reads theme-color
+           above. Checklist pages set theme-specific ones in _applyTheme. */
+        html { background-color: #181e36; }
         body {
             font-family: 'Barlow', -apple-system, BlinkMacSystemFont, sans-serif;
             background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
