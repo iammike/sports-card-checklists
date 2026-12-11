@@ -1100,12 +1100,42 @@ class ChecklistEngine {
             });
         }
 
+        // A solid root colour, under the body's gradient. Safari since iOS 26
+        // ignores theme-color and tints its toolbars by sampling the page
+        // background, and a gradient gives it nothing to sample, so it drew
+        // them white. This also fills the overscroll area above the nav.
+        const pageColor = ChecklistEngine._pageColor(isDark, dark);
+        css += `\nhtml { background-color: ${pageColor}; }\n`;
+
         // Page-specific custom CSS
         if (this.config.customCss) {
             css += this.config.customCss;
         }
 
         document.getElementById('dynamic-theme').textContent = css;
+        ChecklistEngine._setThemeColor(pageColor);
+    }
+
+    // One solid colour standing in for the page background, for browsers to
+    // paint their own toolbars with: the root background (Safari 26+) and
+    // <meta name="theme-color"> (older Safari). For a dark theme this is the
+    // gradient's midpoint, dark colour into #1a1a1a.
+    static _pageColor(isDark, darkColor) {
+        if (!isDark) return '#f5f5f5';
+        if (!/^#[0-9a-f]{6}$/i.test(darkColor || '')) return '#1a1a1a';
+        const mid = (i) => Math.round((parseInt(darkColor.slice(i, i + 2), 16) + 0x1a) / 2)
+            .toString(16).padStart(2, '0');
+        return `#${mid(1)}${mid(3)}${mid(5)}`;
+    }
+
+    static _setThemeColor(color) {
+        let meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'theme-color';
+            document.head.appendChild(meta);
+        }
+        meta.content = color;
     }
 
     // Adjusts a color (darken or lighten) until it meets the target contrast ratio against bg
