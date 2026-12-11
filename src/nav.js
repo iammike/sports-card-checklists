@@ -258,6 +258,12 @@ const DynamicNav = {
         const hamburger = document.getElementById('nav-hamburger');
         const navLinks = document.querySelector('.nav-links');
         if (!hamburger || !navLinks) return;
+        // init() runs again after a checklist settings save (to pick up a
+        // renamed entry), and the hamburger persists across it. A second set
+        // of listeners made each tap toggle the menu open and straight back
+        // shut, so bind once per element.
+        if (hamburger.dataset.navBound) return;
+        hamburger.dataset.navBound = 'true';
 
         hamburger.addEventListener('click', () => {
             const isOpen = hamburger.classList.toggle('open');
