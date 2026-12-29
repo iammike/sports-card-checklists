@@ -135,6 +135,17 @@ describe('image editor overlay layout', () => {
         expect(rules.some(rule => ['auto', 'scroll'].includes(usedOverflowY(rule)))).toBe(true);
     });
 
+    it('places the image beside scrollable controls on wide, short screens', () => {
+        const css = readFileSync(resolve(import.meta.dirname, '..', 'shared.css'), 'utf-8');
+        expect(css).toContain('@media (min-width: 480px) and (max-height: 500px)');
+        expect(cssRules('.image-editor-body').some(rule =>
+            /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+200px/.test(rule))).toBe(true);
+        expect(cssRules('.image-editor-body .image-editor-canvas').some(rule =>
+            /grid-row:\s*1\s*\/\s*3/.test(rule))).toBe(true);
+        expect(cssRules('.image-editor-tab-panel').some(rule =>
+            ['auto', 'scroll'].includes(usedOverflowY(rule)))).toBe(true);
+    });
+
     it('shows the crop panel before constructing Cropper', () => {
         const editor = makeEditorOnPerspectiveTab();
 
