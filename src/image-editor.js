@@ -901,6 +901,7 @@ class ImageEditorModal {
     // Create perspective canvas, overlay, and corner handles from an image
     setupPerspectiveCanvas(img) {
         const container = this.backdrop.querySelector('.image-editor-canvas');
+        container.classList.add('perspective-editing');
 
         // Create perspective canvas
         this.perspectiveCanvas = document.createElement('canvas');
@@ -982,36 +983,44 @@ class ImageEditorModal {
     // Make a corner handle draggable with pointer events
     makeHandleDraggable(handle, index) {
         handle.addEventListener('pointerdown', (e) => {
+            if (handle.classList.contains('dragging')) return;
             e.preventDefault();
+            const rect = this.perspectiveCanvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
             handle.setPointerCapture(e.pointerId);
             handle.classList.add('dragging');
 
-            // Record offset between handle position and corner position
-            const offset = this.getHandleOffset(index);
             const corner = this.cornerPositions[index];
-            const diffX = offset.x - corner.x;
-            const diffY = offset.y - corner.y;
+            const startX = (e.clientX - rect.left) / rect.width;
+            const startY = (e.clientY - rect.top) / rect.height;
+            const pointerId = e.pointerId;
 
             const onMove = (e) => {
+                if (e.pointerId !== pointerId) return;
                 const canvasRect = this.perspectiveCanvas.getBoundingClientRect();
-                // Mouse is on the offset handle; subtract diff to get actual corner
+                if (!canvasRect.width || !canvasRect.height) return;
                 const mx = (e.clientX - canvasRect.left) / canvasRect.width;
                 const my = (e.clientY - canvasRect.top) / canvasRect.height;
-                const x = Math.max(0, Math.min(1, mx - diffX));
-                const y = Math.max(0, Math.min(1, my - diffY));
+                const x = Math.max(0, Math.min(1, corner.x + mx - startX));
+                const y = Math.max(0, Math.min(1, corner.y + my - startY));
                 this.cornerPositions[index] = { x, y };
                 this.updateHandlePositions();
                 this.drawGuideLines();
             };
 
-            const onUp = () => {
+            const onUp = (e) => {
+                if (e.pointerId !== pointerId) return;
                 handle.classList.remove('dragging');
                 handle.removeEventListener('pointermove', onMove);
                 handle.removeEventListener('pointerup', onUp);
+                handle.removeEventListener('pointercancel', onUp);
+                handle.removeEventListener('lostpointercapture', onUp);
             };
 
             handle.addEventListener('pointermove', onMove);
             handle.addEventListener('pointerup', onUp);
+            handle.addEventListener('pointercancel', onUp);
+            handle.addEventListener('lostpointercapture', onUp);
         });
     }
 
@@ -1110,6 +1119,7 @@ class ImageEditorModal {
     // Clean up perspective mode DOM elements
     cleanupPerspective() {
         if (this._resizeObserver) { this._resizeObserver.disconnect(); this._resizeObserver = null; }
+        this.backdrop?.querySelector('.image-editor-canvas')?.classList.remove('perspective-editing');
         this.cornerHandles.forEach(h => h.remove());
         this.cornerHandles = [];
         if (this.perspectiveCanvas) { this.perspectiveCanvas.remove(); this.perspectiveCanvas = null; }

@@ -3240,6 +3240,10 @@ select, input[type="text"] {
     pointer-events: none;
 }
 
+.image-editor-canvas.perspective-editing {
+    touch-action: none;
+}
+
 .perspective-handle {
     position: absolute;
     width: 16px;
@@ -3278,6 +3282,16 @@ select, input[type="text"] {
 }
 
 @media (max-width: 600px), (pointer: coarse), (any-pointer: coarse) {
+    .perspective-handle::after {
+        content: '';
+        position: absolute;
+        width: 44px;
+        height: 44px;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+    }
+
     .image-editor-backdrop .image-editor-modal {
         -webkit-user-select: none;
         user-select: none;
