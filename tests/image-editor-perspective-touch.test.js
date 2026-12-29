@@ -20,7 +20,33 @@ describe('perspective touch editing', () => {
         expect(css).toMatch(/\.image-editor-canvas\.perspective-editing\s*\{[^}]*touch-action:\s*none/);
         const media = css.match(/@media \(max-width: 600px\), \(pointer: coarse\), \(any-pointer: coarse\)\s*\{([\s\S]*?)\n\}/);
         expect(media).not.toBeNull();
+        expect(media[1]).toMatch(/\.perspective-handle\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px/);
         expect(media[1]).toMatch(/\.perspective-handle::after\s*\{[^}]*width:\s*44px;[^}]*height:\s*44px/);
+    });
+
+    it('offsets touch handles farther from corners without crossing the center on small images', () => {
+        const editor = new globalThis.ImageEditorModal();
+        editor.cornerPositions = [
+            { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 },
+        ];
+        let size = 400;
+        editor.perspectiveCanvas = { getBoundingClientRect: () => ({ width: size, height: size }) };
+        const matchMedia = vi.fn().mockReturnValue({ matches: true });
+        vi.stubGlobal('matchMedia', matchMedia);
+
+        for (let i = 0; i < 4; i++) {
+            const offset = editor.getHandleOffset(i);
+            expect(Math.hypot(offset.x - editor.cornerPositions[i].x, offset.y - editor.cornerPositions[i].y) * size)
+                .toBeCloseTo(64);
+        }
+        expect(matchMedia).toHaveBeenCalledWith('(max-width: 600px), (pointer: coarse), (any-pointer: coarse)');
+
+        size = 100;
+        expect(editor.getHandleOffset(0).x).toBeCloseTo(0.2);
+        expect(editor.getHandleOffset(0).y).toBeCloseTo(0.2);
+        matchMedia.mockReturnValue({ matches: false });
+        const offset = editor.getHandleOffset(0);
+        expect(Math.hypot(offset.x, offset.y) * size).toBeCloseTo(30);
     });
 
     it('keeps the corner anchored to an off-center touch and ignores other pointers', () => {

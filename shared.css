@@ -3321,6 +3321,11 @@ select, input[type="text"] {
 }
 
 @media (max-width: 600px), (pointer: coarse), (any-pointer: coarse) {
+    .perspective-handle {
+        width: 24px;
+        height: 24px;
+    }
+
     .perspective-handle::after {
         content: '';
         position: absolute;
@@ -3362,11 +3367,6 @@ select, input[type="text"] {
 
     .image-editor-slider {
         width: 80px;
-    }
-
-    .perspective-handle {
-        width: 24px;
-        height: 24px;
     }
 
     .image-editor-tab {

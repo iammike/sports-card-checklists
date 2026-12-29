@@ -1034,10 +1034,11 @@ class ImageEditorModal {
         const dx = cx - pos.x, dy = cy - pos.y;
         const len = Math.sqrt(dx * dx + dy * dy);
         if (len < 0.001) return { x: pos.x, y: pos.y };
-        // Offset by a fixed pixel distance (30px), converted to normalized coords
         const rect = this.perspectiveCanvas?.getBoundingClientRect();
-        if (!rect || !rect.width) return { x: pos.x, y: pos.y };
-        const offsetPx = 30;
+        if (!rect || !rect.width || !rect.height) return { x: pos.x, y: pos.y };
+        const touchLayout = window.matchMedia?.('(max-width: 600px), (pointer: coarse), (any-pointer: coarse)').matches;
+        // Keep the corner clear of a finger, without crossing the quad center on small images.
+        const offsetPx = touchLayout ? Math.min(64, Math.hypot(dx * rect.width, dy * rect.height) * 0.4) : 30;
         const offsetX = (dx / len) * offsetPx / rect.width;
         const offsetY = (dy / len) * offsetPx / rect.height;
         return { x: pos.x + offsetX, y: pos.y + offsetY };
