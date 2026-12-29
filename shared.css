@@ -3277,7 +3277,7 @@ select, input[type="text"] {
     font-size: 13px;
 }
 
-@media (max-width: 600px), (pointer: coarse) {
+@media (max-width: 600px), (pointer: coarse), (any-pointer: coarse) {
     .image-editor-backdrop .image-editor-modal {
         -webkit-user-select: none;
         user-select: none;
