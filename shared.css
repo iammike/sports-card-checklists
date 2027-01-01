@@ -2232,7 +2232,9 @@ select, input[type="text"] {
     font-size: 14px;
     font-weight: 500;
     padding: 12px 14px;
-    background: rgba(30, 30, 50, 0.9) !important;
+    /* background-color, not the shorthand: !important would wipe the select's
+       arrow image along with it. Same for :focus below. */
+    background-color: rgba(30, 30, 50, 0.9) !important;
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 4px;
     color: #fff !important;
@@ -2244,7 +2246,7 @@ select, input[type="text"] {
     outline: none;
     border-color: rgba(102, 126, 234, 0.6);
     box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
-    background: rgba(40, 40, 70, 0.95) !important;
+    background-color: rgba(40, 40, 70, 0.95) !important;
 }
 
 .card-editor-modal .card-editor-input::placeholder {
@@ -2260,7 +2262,7 @@ select, input[type="text"] {
     line-height: 1.5;
 }
 
-.card-editor-select {
+.card-editor-modal .card-editor-select {
     cursor: pointer;
     appearance: none;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
